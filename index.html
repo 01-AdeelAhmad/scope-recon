@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScopeRecon — attack-surface field desk</title>
+<meta name="description" content="Browser-only passive recon console: DNS, RDAP, certificate transparency, headers, reverse IP and more, drawn live as an attack-surface graph. Runs in your tab.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23fbf9f4'/%3E%3Crect x='3' y='3' width='26' height='26' rx='3' fill='none' stroke='%231c1f24' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='6' fill='none' stroke='%231c1f24' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='2.6' fill='%23d94f25'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <!-- ───────────── top command bar ───────────── -->
+  <header id="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <div class="brand-text">
+        <h1>Scope<span>Recon</span></h1>
+        <p>attack-surface field desk</p>
+      </div>
+    </div>
+    <nav class="topnav" aria-label="Sections">
+      <button type="button" class="topnav-btn active" data-goto-rail="scan" title="Workspace — the graph and targets">Workspace</button>
+      <button type="button" class="topnav-btn" data-goto-rail="sources" title="Choose which recon sources run">Sources <span class="rt-badge" id="rt-src-badge">0/0</span></button>
+      <button type="button" class="topnav-btn" data-goto-rail="keys" title="API keys stored in this browser">Keys <span class="rt-badge" id="rt-key-badge">0</span></button>
+      <button type="button" class="topnav-btn" data-goto-rail="setup" title="Proxy, options, accent and help">Setup</button>
+    </nav>
+    <span class="topbar-meta">Local only · no telemetry</span>
+    <button type="button" class="topsearch" data-open-palette title="Quick find any asset or action (Ctrl/Cmd+K)"><span>Find anything</span><kbd>⌘K</kbd></button>
+    <button id="btn-help" class="icon-btn" type="button" title="Keyboard shortcuts &amp; help (?)" aria-label="Help">?</button>
+  </header>
+
+  <!-- ───────────── target bar ───────────── -->
+  <section id="targetbar" aria-label="Targets and run controls">
+    <div class="tb-main">
+      <label class="sr" for="targets">Domains, hosts or IP addresses</label>
+      <textarea id="targets" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="Domain, hostname or IP — one per line (Shift+Enter), comma-separated, URL or CIDR · Enter runs"></textarea>
+      <div class="tb-run">
+        <button id="btn-run" class="primary" type="button" title="Run recon (Enter)">Run recon</button>
+        <button id="btn-stop" class="danger" type="button" disabled>Stop</button>
+      </div>
+    </div>
+    <div class="tb-sub">
+      <div id="target-chips" class="target-chips" aria-live="polite"></div>
+      <div class="preset-row" aria-label="Source presets">
+        <span class="mini-label">Preset</span>
+        <button type="button" class="preset" data-preset="keyless" title="Only sources that work with no key and no proxy">Keyless</button>
+        <button type="button" class="preset" data-preset="proxy" title="Keyless sources plus keyless proxy-backed sources">+ Proxy</button>
+        <button type="button" class="preset" data-preset="all" title="Enable every source — keyed ones run when a key is configured">Everything</button>
+      </div>
+      <div class="scan-links">
+        <button type="button" class="linkbtn" data-goto-rail="sources">Choose sources →</button>
+        <button type="button" class="linkbtn" data-goto-rail="keys">Add API keys →</button>
+        <button type="button" class="linkbtn" data-goto-rail="setup">Proxy &amp; options →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── graph stage ───────────── -->
+  <main id="stage">
+    <canvas id="canvas" aria-label="Attack surface graph"></canvas>
+    <div class="canvas-vignette"></div>
+
+    <div id="empty">
+      <span class="em-eyebrow">Passive recon · runs in this tab</span>
+      <h3>Turn a target into a map.</h3>
+      <p>Enter a domain, hostname or IP above. ScopeRecon fans out across DNS, certificate transparency, registries, headers and address datasets, then draws what it finds as it arrives.</p>
+      <div class="em-guide">
+        <span><b>01</b> Run a target</span>
+        <span><b>02</b> Watch the graph</span>
+        <span><b>03</b> Read Insights for findings</span>
+      </div>
+      <p class="em-tip"><b>Click</b> a node to inspect · <b>Double-click</b> to pivot · <kbd>Ctrl</kbd> <kbd>K</kbd> finds anything</p>
+    </div>
+
+    <div id="hud" class="overlay" aria-label="Graph statistics">
+      <div class="hud-row">
+        <button type="button" class="stat" data-hud-tab="subdomains" title="Open the subdomains table"><span class="v" id="stat-sub">0</span><span class="k">Subdomains</span></button>
+        <button type="button" class="stat" data-hud-tab="hostnames" title="Open the hostnames table"><span class="v" id="stat-host">0</span><span class="k">Hostnames</span></button>
+        <button type="button" class="stat green" data-hud-tab="ips" title="Open the IP addresses table"><span class="v" id="stat-ip">0</span><span class="k">IPs</span></button>
+        <button type="button" class="stat" data-hud-tab="dns" title="Open the DNS records table"><span class="v" id="stat-dns">0</span><span class="k">DNS</span></button>
+        <button type="button" class="stat cyan" data-hud-tab="urls" title="Open the URLs table"><span class="v" id="stat-url">0</span><span class="k">URLs</span></button>
+        <button type="button" class="stat" data-hud-tab="tech" title="Open the technologies table"><span class="v" id="stat-tech">0</span><span class="k">Tech</span></button>
+        <button type="button" class="stat amber" data-hud-tab="findings" title="Open the findings table"><span class="v" id="stat-find">0</span><span class="k">Findings</span></button>
+      </div>
+      <div id="hud-progress" hidden><i></i></div>
+    </div>
+
+    <div id="stage-actions" class="overlay">
+      <button id="btn-insights" class="hot" type="button" title="Open the plain-language overview of findings and attack surface">Insights</button>
+      <button id="btn-assets" class="ghost" type="button" title="Browse and export asset lists">Assets</button>
+      <button id="btn-palette" class="ghost" type="button" title="Find any asset or action (Ctrl/Cmd+K)">Search <kbd>⌘K</kbd></button>
+      <button id="btn-ai" class="ghost" type="button" title="Copy a compact markdown summary for an AI assistant">Copy for AI</button>
+      <button id="btn-json" class="ghost" type="button" title="Download the full JSON report">JSON</button>
+      <button id="btn-png" class="ghost" type="button" title="Download the current graph view as PNG">PNG</button>
+      <button id="btn-clear" class="ghost danger" type="button" title="Clear graph, logs and cached responses">Clear</button>
+    </div>
+
+    <div id="graph-ctl" class="overlay">
+      <button id="btn-fit" class="ghost" type="button" title="Fit all visible nodes">Fit</button>
+      <button id="btn-pause" class="ghost" type="button" title="Pause or resume the force layout">Pause</button>
+    </div>
+
+    <div id="legend-wrap" class="overlay">
+      <div id="legend" aria-label="Node classes — click to show or hide"></div>
+    </div>
+
+    <aside id="inspector" class="overlay" aria-label="Node inspector" hidden></aside>
+  </main>
+
+  <!-- ───────────── activity log ───────────── -->
+  <section id="logbar" aria-label="Activity log">
+    <div class="log-head">
+      <button id="log-toggle" class="mini" type="button" title="Collapse or expand the log">▾</button>
+      <h2>Activity</h2>
+      <span class="runstate" id="runstate">Idle — waiting for a target.</span>
+      <span class="grow"></span>
+      <select id="log-filter" class="log-filter" aria-label="Filter activity by level">
+        <option value="all">All events</option>
+        <option value="hit">Hits only</option>
+        <option value="issues">Warnings + errors</option>
+        <option value="ok">Completed</option>
+      </select>
+      <span class="logcount" id="logcount">0 events</span>
+      <button id="btn-clearlog" class="mini" type="button">clear</button>
+    </div>
+    <div class="log-lines" id="loglines"><div class="log-empty">Nothing yet — enter a target and press “Run recon”.</div></div>
+  </section>
+</div>
+
+<!-- ───────────── configuration drawer ───────────── -->
+<div id="drawer-scrim" hidden></div>
+<aside id="setup-drawer" role="dialog" aria-modal="true" aria-label="Configuration" hidden>
+  <header class="drawer-head">
+    <div>
+      <span class="eyebrow">Configuration</span>
+      <h2 id="drawer-title">Sources</h2>
+    </div>
+    <button id="drawer-close" class="icon-btn" type="button" title="Close (Esc)" aria-label="Close configuration">✕</button>
+  </header>
+  <nav class="rtabs" id="railtabs" role="tablist" aria-label="Setup sections">
+    <button type="button" class="rtab active" data-railtab="sources" role="tab" aria-selected="true">Sources</button>
+    <button type="button" class="rtab" data-railtab="keys" role="tab" aria-selected="false">API keys</button>
+    <button type="button" class="rtab" data-railtab="setup" role="tab" aria-selected="false">Setup &amp; options</button>
+  </nav>
+  <div class="rail-scroll">
+    <div class="rail-pane" data-railpane="sources">
+      <section class="block" id="src-block">
+        <div class="block-head">
+          <h2>Sources</h2>
+          <span class="small" id="srccount">0 ready</span>
+        </div>
+        <p class="note" id="srcnote" hidden></p>
+        <div id="srclist" class="srclist"></div>
+      </section>
+    </div>
+
+    <div class="rail-pane" data-railpane="keys" hidden>
+      <section class="block" id="keys-block">
+        <div class="block-head">
+          <h2>API keys</h2>
+          <span class="small">stored in this browser</span>
+        </div>
+        <div id="keygrid"></div>
+        <div class="runrow" style="margin-top:12px">
+          <button id="btn-clearkeys" class="mini" type="button">Clear stored keys</button>
+        </div>
+        <p class="hint">Keys are saved in <code>localStorage</code> on this page only and are sent straight to the matching provider. They never appear in reports or logs.</p>
+      </section>
+    </div>
+
+    <div class="rail-pane" data-railpane="setup" hidden>
+      <section class="block" id="opts-block">
+        <div class="block-head">
+          <h2>Options</h2>
+          <span class="small">behaviour</span>
+        </div>
+        <label class="field" for="opt-proxy">
+          <span>CORS proxy URL <span class="small" style="margin:0">optional</span></span>
+          <input id="opt-proxy" type="url" placeholder="http://127.0.0.1:8787" spellcheck="false" autocomplete="off">
+        </label>
+        <label class="chk" for="opt-scopeonly"><input id="opt-scopeonly" type="checkbox"> <span>Asset lists start with “in scope only”</span></label>
+        <label class="chk" for="opt-autofit"><input id="opt-autofit" type="checkbox" checked> <span>Auto-fit the graph when a run finishes</span></label>
+        <p class="note">Some providers send no CORS headers, so the browser refuses to hand this page their response. Run <code>node cors-proxy.mjs</code> and paste <code>http://127.0.0.1:8787</code> above.</p>
+      </section>
+      <section class="block">
+        <div class="block-head"><h2>Accent</h2><span class="small">interface colour</span></div>
+        <div id="accent-row" class="accent-row" role="group" aria-label="Accent colour"></div>
+        <p class="hint">Purely visual — the graph palette stays readable in every accent.</p>
+      </section>
+      <section class="block">
+        <div class="block-head"><h2>Shortcuts</h2><span class="small"><button type="button" class="linkbtn" id="btn-help2">all shortcuts</button></span></div>
+        <div class="shortcut-grid">
+          <span><kbd>Ctrl</kbd><kbd>K</kbd></span><span>Quick find any asset or action</span>
+          <span><kbd>Enter</kbd></span><span>Run recon · Shift+Enter for a new line</span>
+          <span><kbd>Alt</kbd><kbd>1</kbd>–<kbd>4</kbd></span><span>Workspace / Sources / Keys / Setup</span>
+          <span><kbd>Esc</kbd></span><span>Close panel / clear selection</span>
+          <span><kbd>?</kbd></span><span>Open help</span>
+        </div>
+      </section>
+      <section class="block scan-tips">
+        <div class="block-head"><h2>How it works</h2><span class="small">30-second guide</span></div>
+        <ol class="steps">
+          <li><b>Enter a target</b><span>Type a domain, hostname or IP in the top bar. Pasted URLs are reduced to their host.</span></li>
+          <li><b>Press Run</b><span>Sources fan out in parallel; watch the graph grow and source chips turn green.</span></li>
+          <li><b>Read Insights</b><span>Overview explains each finding, what to check and where to look next.</span></li>
+          <li><b>Dig in</b><span>Click any node for the inspector, or press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump to any asset.</span></li>
+        </ol>
+      </section>
+    </div>
+  </div>
+  <footer class="rail-foot">
+    <span>Inspired by hakluke’s quickrecon</span>
+    <span>No telemetry · keys stay local</span>
+  </footer>
+</aside>
+
+<!-- ───────────── assets modal ───────────── -->
+<div id="modal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Assets">
+    <header class="modal-h">
+      <h2 id="modal-title">Insights</h2>
+      <span class="small" id="modal-sub"></span>
+      <button id="btn-modal-close" class="modal-close" type="button" aria-label="Close assets">✕</button>
+    </header>
+    <nav class="tabs" id="asset-tabs" aria-label="Asset categories"></nav>
+    <div class="modal-tools" id="asset-tools">
+      <input id="asset-q" type="search" placeholder="Filter rows…" spellcheck="false" autocomplete="off" aria-label="Filter rows">
+      <select id="asset-target" aria-label="Filter by target"></select>
+      <select id="asset-dnstype" aria-label="Filter by DNS type" hidden></select>
+      <label class="chk" id="asset-scope-wrap" for="asset-scope"><input id="asset-scope" type="checkbox"> <span>in scope only</span></label>
+      <label class="chk" id="asset-res-wrap" for="asset-res"><input id="asset-res" type="checkbox"> <span>resolving only</span></label>
+      <span class="grow"></span>
+      <button id="asset-copy" type="button" title="Copy the filtered list, one item per line">Copy list</button>
+      <button id="asset-save" type="button" title="Download the filtered list as .txt">Save .txt</button>
+      <button id="asset-csv" type="button" title="Download the filtered rows as CSV">Save .csv</button>
+    </div>
+    <div class="modal-body" id="asset-body"></div>
+    <footer class="modal-f">
+      <button id="m-ai" type="button">Copy for AI</button>
+      <button id="m-jsoncopy" type="button">Copy JSON</button>
+      <button id="m-jsondl" type="button">Download JSON</button>
+      <button id="m-png" type="button">Graph PNG</button>
+      <span class="grow"></span>
+      <span class="count" id="asset-count"></span>
+    </footer>
+  </div>
+</div>
+
+<!-- ───────────── quick-find palette ───────────── -->
+<div id="palette" class="palette" hidden>
+  <div class="palette-card" role="dialog" aria-modal="true" aria-label="Quick find">
+    <div class="palette-inputwrap">
+      <span class="palette-ico" aria-hidden="true">⌕</span>
+      <input id="palette-q" type="search" placeholder="Jump to any hostname, IP, finding, technology or action…" spellcheck="false" autocomplete="off" aria-label="Search assets and actions">
+      <kbd>Esc</kbd>
+    </div>
+    <div id="palette-results" class="palette-results" role="listbox"></div>
+    <div class="palette-foot">
+      <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+      <span><kbd>Enter</kbd> open</span>
+      <span id="palette-count"></span>
+    </div>
+  </div>
+</div>
+
+<!-- ───────────── help sheet ───────────── -->
+<div id="help" class="modal" hidden>
+  <div class="modal-card help-card" role="dialog" aria-modal="true" aria-label="Help">
+    <header class="modal-h">
+      <h2>How to use ScopeRecon</h2>
+      <span class="small">everything runs locally in this tab</span>
+      <button id="help-close" class="modal-close" type="button" aria-label="Close help">✕</button>
+    </header>
+    <div class="help-body">
+      <section>
+        <h3>The short version</h3>
+        <ol class="steps">
+          <li><b>Pick a target</b><span>A domain (<code>example.com</code>), hostname (<code>api.example.com</code>) or IP (<code>1.1.1.1</code>) in the top target bar.</span></li>
+          <li><b>Run recon</b><span>Keyless sources work immediately. Add the local CORS proxy and API keys under <b>Sources / Keys / Setup</b> in the top bar for the rest.</span></li>
+          <li><b>Read the Overview</b><span>Open <b>Insights</b> for an explained list of findings, attack surface and what to check next.</span></li>
+          <li><b>Explore the graph</b><span>Click a node to inspect it. Double-click a host or IP to pivot and expand scope. Use the legend to hide noisy classes.</span></li>
+          <li><b>Take the data</b><span>The Assets browser filters, sorts, copies and exports every asset class as .txt, .csv or JSON.</span></li>
+        </ol>
+      </section>
+      <section>
+        <h3>Keyboard shortcuts</h3>
+        <div class="shortcut-grid wide">
+          <span><kbd>Ctrl</kbd> <kbd>K</kbd></span><span>Quick-find any asset or action</span>
+          <span><kbd>Enter</kbd></span><span>Run recon from the target box (Shift+Enter for a new line)</span>
+          <span><kbd>Alt</kbd> <kbd>1</kbd>–<kbd>4</kbd></span><span>Workspace / Sources / Keys / Setup</span>
+          <span><kbd>Esc</kbd></span><span>Close a dialog or clear the selection</span>
+          <span><kbd>?</kbd></span><span>This help sheet</span>
+        </div>
+      </section>
+      <section>
+        <h3>Understanding what you see</h3>
+        <ul class="help-list">
+          <li><b>Findings</b> are prioritised as <span class="sev high">high</span> <span class="sev medium">medium</span> <span class="sev low">low</span> <span class="sev info">info</span>; each one includes why it matters and a recommended action.</li>
+          <li><b>In scope</b> means the hostname is under one of your targets. <b>Out of scope</b> items (co-hosted domains, neighbours, associated domains) are context, not findings about your target.</li>
+          <li><b>Source chips</b> show whether a provider ran, failed, or needs a key or proxy. Nothing is sent anywhere except the providers you enable.</li>
+          <li><b>Reports are passive OSINT</b> — validate every finding before reporting it.</li>
+        </ul>
+      </section>
+    </div>
+    <footer class="modal-f">
+      <span class="small">ScopeRecon never sends telemetry. API keys stay in this browser.</span>
+      <span class="grow"></span>
+      <button id="help-ok" class="primary" type="button">Got it</button>
+    </footer>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><div style="padding:24px;color:#1c1f24;font-family:Georgia,serif">ScopeRecon needs JavaScript enabled — everything runs in your browser.</div></noscript>
+<!-- APP_BUNDLE -->
+<script>
+/* If the bundle was not inlined, this is the source template opened directly —
+   hand off to the built single-file app instead of showing dead buttons. */
+if (typeof window.ScopeRecon === 'undefined') location.replace('dist/scope-recon.html');
+</script>
+</body>
+</html>

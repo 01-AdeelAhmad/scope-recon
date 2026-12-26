@@ -1,0 +1,15 @@
+{
+  "name": "scope-recon",
+  "version": "1.3.2",
+  "private": true,
+  "description": "ScopeRecon — browser-only passive recon console with a live attack-surface graph (inspired by hakluke's quickrecon).",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node serve.mjs",
+    "proxy": "node cors-proxy.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
