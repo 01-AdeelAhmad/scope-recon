@@ -246,7 +246,7 @@ async function resolveHostWithDoh(hn, signal){
 }
 
 /* rank unresolved hostnames: internal-sounding labels first, deep names next,
-   common static/CDN aliases last (mirrors quickrecon's resolver weighting) */
+   common static/CDN aliases last */
 const JUICY_LABEL = /^(?:dev|stag|staging|test|uat|qa|preprod|demo|sandbox|internal|intranet|corp|admin|adm|manage|portal|vpn|remote|citrix|rdp|ssh|jump|bastion|git|gitlab|jenkins|ci|build|beta|jira|confluence|wiki|nexus|artifact|sonar|grafana|kibana|elastic|prometheus|docker|registry|k8s|kubernetes|db|database|mysql|postgres|mongo|redis|backup|old|legacy|api|app|auth|sso|login|mail|webmail|owa|exchange|autodiscover|ftp|sftp|files|upload|stage\d*|web\d*|host\d*|node\d*)$/i;
 function subScore(host){
   const label = String(host || '').split('.')[0];

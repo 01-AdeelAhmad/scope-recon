@@ -1,0 +1,15 @@
+# Logs and local helper output
+*.log
+proxy.log
+
+# Dependencies / environments
+node_modules/
+.env
+.env.*
+
+# Editor + OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
