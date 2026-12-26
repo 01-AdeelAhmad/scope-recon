@@ -266,7 +266,7 @@ function enrichRank(n){
 }
 async function enrichHosts(ctx){
   const host = ctx.host; if (!host) return;
-  const ENRICH_LIMIT = 60;
+  const ENRICH_LIMIT = 120;
   const candidates = [];
   for (const n of state.nodes.values()){
     if (!isHostNode(n) || n === ctx.root) continue;
@@ -502,6 +502,33 @@ async function srcCt(ctx){
   const r = ingestCtEntries(host, ctx.root, entries, 'ct', ctx.signal);
   log('hit', 'ct', `${host} — ${arr.length} certificate${arr.length === 1 ? '' : 's'}, ${r.newHosts} new hostname${r.newHosts === 1 ? '' : 's'}${r.issuers.length ? ' · ' + r.issuers.slice(0, 3).join(', ') : ''}${res.remaining ? ' · ' + res.remaining + ' CT calls left' : ''}`);
 }
+/* ── crt.sh certificate transparency (historical, needs proxy) ──────────── */
+async function srcCrtSh(ctx){
+  if (ctx.kind !== 'host') return;
+  const host = ctx.host;
+  // No exclude=expired: historical certificates carry the widest set of hostnames.
+  const url = 'https://crt.sh/?q=' + encodeURIComponent('%.' + host) + '&output=json';
+  const opts = { useProxy: true, lane: 'proxy', timeout: 45000, signal: ctx.signal };
+  let res = await fetchRaw(url, opts);
+  if ([502, 503, 504].includes(res.status) && !ctx.signal.aborted){
+    await new Promise(r => setTimeout(r, 2500));
+    if (ctx.signal.aborted) return;
+    res = await fetchRaw(url, opts);
+  }
+  if (res.status === 404){ log('info', 'crtsh', `${host} — no certificates found`); return; }
+  if (!res.ok) throw new Error('crt.sh returned HTTP ' + res.status + ' (often overloaded — try again later)');
+  let arr; try { arr = JSON.parse(res.text); } catch (e){ throw new Error('crt.sh returned non-JSON (often overloaded — try again later)'); }
+  if (!Array.isArray(arr)) throw new Error('unexpected crt.sh response');
+  if (!arr.length){ log('info', 'crtsh', `${host} — no certificates found`); return; }
+  const entries = arr.slice(0, 800).map(e => ({
+    names: String(e.name_value || '').split(/\n+/),
+    issuer: e.issuer_name || '', issuerFull: e.issuer_name || '',
+    notBefore: e.not_before || '', notAfter: e.not_after || '',
+  }));
+  const r = ingestCtEntries(host, ctx.root, entries, 'crtsh', ctx.signal);
+  log('hit', 'crtsh', `${host} — ${arr.length} certificate row${arr.length === 1 ? '' : 's'}, ${r.newHosts} new hostname${r.newHosts === 1 ? '' : 's'}${r.issuers.length ? ' · ' + r.issuers.slice(0, 3).join(', ') : ''}`);
+}
+
 /* ── Mail & service DNS ─────────────────────────────────────────────────── */
 const DKIM_SELECTORS = {
   default: '', google: 'Google Workspace', selector1: 'Microsoft 365', selector2: 'Microsoft 365',

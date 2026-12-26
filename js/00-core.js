@@ -100,6 +100,7 @@ const SOURCES = [
   { id: 'dns',           name: 'DNS records',           desc: 'A, AAAA, CNAME, MX, NS, TXT, SOA, CAA over DoH', default: true  },
   { id: 'rdap',          name: 'RDAP registry',         desc: 'Registrar, dates, status, nameservers, contacts', default: true  },
   { id: 'ct',            name: 'CertSpotter CT',        desc: 'Subdomains and certificate issuers from CT logs', default: true, key: 'certspotter', optionalKey: true },
+  { id: 'crtsh',         name: 'crt.sh CT',             desc: 'Historical certificate-log view (needs proxy; often slow)', default: true, proxy: true },
   { id: 'mail',          name: 'Mail & service DNS',    desc: 'DMARC, DKIM, MTA-STS, BIMI, TLS-RPT, SRV', default: true },
   { id: 'hibp',          name: 'Breach exposure',       desc: 'Known breaches naming the domain (HIBP)', default: true },
   { id: 'brute',         name: 'Name guessing',         desc: 'Common hostnames checked against DoH', default: true },

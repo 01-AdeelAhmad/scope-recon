@@ -10,7 +10,7 @@ import http from 'node:http';
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '127.0.0.1';
-const TIMEOUT_MS = 32000;
+const TIMEOUT_MS = 50000;
 const MAX_BYTES = 6 * 1024 * 1024;
 const FORWARD_REQ_HEADERS = ['accept', 'content-type', 'authorization', 'apikey', 'api-key', 'x-api-key', 'key', 'user-agent'];
 const FORWARD_RES_HEADERS = ['content-type', 'x-ratelimit-remaining', 'x-rate-limit-remaining', 'ratelimit-remaining', 'x-ratelimit-limit', 'retry-after'];

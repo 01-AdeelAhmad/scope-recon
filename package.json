@@ -1,6 +1,6 @@
 {
   "name": "scope-recon",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "ScopeRecon — browser-only passive recon console with a live attack-surface graph.",
   "type": "module",

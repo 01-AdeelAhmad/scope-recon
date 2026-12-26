@@ -28,7 +28,7 @@ Enter a target in the target bar and press **Enter** (or click **Run recon**). U
 ## Features
 
 - **Field-desk interface** — light paper-and-ink workspace with a top command bar (**Workspace**, **Sources**, **Keys**, **Setup**), a target bar, a full-width graph stage, and an activity log. Configuration slides in as a drawer (`Alt+1…4`).
-- **Passive sources** — DNS, RDAP, certificate transparency, HTTP headers, name guessing, breach summaries, passive DNS datasets (RapidDNS, subdomain.center, urlscan.io, reverse IP), ASN/netblock data, and optional API-key sources. Sources are grouped with live status chips (`ready`, `running…`, `done`, `needs key`, `needs proxy`).
+- **Passive sources** — DNS, RDAP, certificate transparency (CertSpotter, plus historical crt.sh via the local proxy), HTTP headers, name guessing, breach summaries, passive DNS datasets (RapidDNS, subdomain.center, urlscan.io, reverse IP), ASN/netblock data, and optional API-key sources. Sources are grouped with live status chips (`ready`, `running…`, `done`, `needs key`, `needs proxy`).
 - **Live graph** — force-directed canvas graph that updates as results stream in. Pan, zoom, drag nodes, hover for details, click to inspect, or double-click a host or IP to pivot into it.
 - **Inspector** — plain-language summary, identity and registration data, HTTP response details, ports, CVEs, relationships, and finding guidance with a recommended action.
 - **Insights** — overview cards for each asset class (Subdomains first), findings ordered by severity with explanations, attack-surface summary, source coverage, and suggested next steps.

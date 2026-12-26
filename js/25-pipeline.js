@@ -5,7 +5,7 @@
    ============================================================================ */
 
 const SRC_IMPL = {
-  dns: srcDns, rdap: srcRdap, ct: srcCt, mail: srcMail, hibp: srcHibp, brute: srcBrute,
+  dns: srcDns, rdap: srcRdap, ct: srcCt, crtsh: srcCrtSh, mail: srcMail, hibp: srcHibp, brute: srcBrute,
   urlscan: srcUrlscan, virustotal: srcVirusTotal, securitytrails: srcSecurityTrails,
   headers: srcHeaders, reverseip: srcReverseip, ptr: srcPtr, shodan: srcShodan,
   hostprofile: srcHostProfile, subdomaincenter: srcSubdomainCenter, rapiddns: srcRapidDns,
@@ -19,7 +19,7 @@ const SRC_IMPL = {
    the same time but are only awaited at the very end so they never stall the rest */
 const STAGE_A_FAST = ['dns', 'rdap', 'ct', 'mail', 'hibp', 'brute',
   'subdomaincenter', 'rapiddns', 'github', 'chaos', 'fullhunt', 'st-dns', 'st-whois'];
-const STAGE_A_SLOW = ['urlscan', 'virustotal', 'securitytrails'];
+const STAGE_A_SLOW = ['urlscan', 'virustotal', 'securitytrails', 'crtsh'];
 const STAGE_B = ['headers', 'reverseip', 'ptr', 'shodan', 'hostprofile', 'censys-host', 'abuseipdb'];
 /* stage C depends on addresses/ASNs discovered by stage B */
 const STAGE_C = ['peeringdb', 'asn-prefixes', 'neighbours', 'lookalike', 'censys-web'];
