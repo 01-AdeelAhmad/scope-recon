@@ -4,7 +4,7 @@
    Asset collection, filtering, modal tables, JSON report, AI summary, exports.
    ============================================================================ */
 
-const APP_VERSION = '1.3.3';
+const APP_VERSION = '1.4.0';
 const ASSET_TABS = [
   { id: 'overview',   label: 'Overview'   },
   { id: 'subdomains', label: 'Subdomains' },

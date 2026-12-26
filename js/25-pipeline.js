@@ -5,24 +5,21 @@
    ============================================================================ */
 
 const SRC_IMPL = {
-  dns: srcDns, rdap: srcRdap, whois: srcWhois, ct: srcCt, crtsh: srcCrtSh,
-  hostsearch: srcHostsearch, mail: srcMail, hibp: srcHibp, brute: srcBrute,
-  wayback: srcWayback, urlscan: srcUrlscan, virustotal: srcVirusTotal,
-  securitytrails: srcSecurityTrails, headers: srcHeaders, reverseip: srcReverseip,
-  ptr: srcPtr, shodan: srcShodan, hostprofile: srcHostProfile, otx: srcOtx,
-  commoncrawl: srcCommonCrawl, subdomaincenter: srcSubdomainCenter, rapiddns: srcRapidDns,
-  hudsonrock: srcHudsonRock, xon: srcXon, github: srcGithub, peeringdb: srcPeeringDb,
-  'asn-prefixes': srcAsnPrefixes, neighbours: srcNeighbours, lookalike: srcLookalike,
-  chaos: srcChaos, fullhunt: srcFullhunt, 'censys-host': srcCensysHost, 'censys-web': srcCensysWeb,
-  abuseipdb: srcAbuseIpdb, 'st-dns': srcStDns, 'st-whois': srcStWhois,
+  dns: srcDns, rdap: srcRdap, ct: srcCt, mail: srcMail, hibp: srcHibp, brute: srcBrute,
+  urlscan: srcUrlscan, virustotal: srcVirusTotal, securitytrails: srcSecurityTrails,
+  headers: srcHeaders, reverseip: srcReverseip, ptr: srcPtr, shodan: srcShodan,
+  hostprofile: srcHostProfile, subdomaincenter: srcSubdomainCenter, rapiddns: srcRapidDns,
+  github: srcGithub, peeringdb: srcPeeringDb, 'asn-prefixes': srcAsnPrefixes,
+  neighbours: srcNeighbours, lookalike: srcLookalike, chaos: srcChaos, fullhunt: srcFullhunt,
+  'censys-host': srcCensysHost, 'censys-web': srcCensysWeb, abuseipdb: srcAbuseIpdb,
+  'st-dns': srcStDns, 'st-whois': srcStWhois,
 };
 
 /* fast sources gate enrichment and stage B; slow proxy-backed sources start at
    the same time but are only awaited at the very end so they never stall the rest */
-const STAGE_A_FAST = ['dns', 'rdap', 'whois', 'ct', 'crtsh', 'hostsearch', 'mail', 'hibp', 'brute',
-  'subdomaincenter', 'rapiddns', 'hudsonrock', 'github', 'otx', 'xon',
-  'chaos', 'fullhunt', 'st-dns', 'st-whois'];
-const STAGE_A_SLOW = ['wayback', 'urlscan', 'virustotal', 'securitytrails', 'commoncrawl'];
+const STAGE_A_FAST = ['dns', 'rdap', 'ct', 'mail', 'hibp', 'brute',
+  'subdomaincenter', 'rapiddns', 'github', 'chaos', 'fullhunt', 'st-dns', 'st-whois'];
+const STAGE_A_SLOW = ['urlscan', 'virustotal', 'securitytrails'];
 const STAGE_B = ['headers', 'reverseip', 'ptr', 'shodan', 'hostprofile', 'censys-host', 'abuseipdb'];
 /* stage C depends on addresses/ASNs discovered by stage B */
 const STAGE_C = ['peeringdb', 'asn-prefixes', 'neighbours', 'lookalike', 'censys-web'];
@@ -86,7 +83,7 @@ async function runTarget(t, root, signal, token){
   };
   const alive = () => token === state.runSeq && !signal.aborted;
   if (t.kind === 'ip'){
-    const first = ['ptr', 'hostprofile', 'censys-host', 'abuseipdb', 'otx', 'shodan', 'reverseip'].filter(id => isRunnableSource(SOURCE_BY_ID[id]));
+    const first = ['ptr', 'hostprofile', 'censys-host', 'abuseipdb', 'shodan', 'reverseip'].filter(id => isRunnableSource(SOURCE_BY_ID[id]));
     await Promise.all(first.map(id => execSource(id, ctx, SRC_IMPL[id])));
     if (!alive()) return;
     const later = ['peeringdb', 'asn-prefixes', 'neighbours'].filter(id => isRunnableSource(SOURCE_BY_ID[id]));
@@ -94,7 +91,7 @@ async function runTarget(t, root, signal, token){
     return;
   }
   /* registry / domain-dataset lookups only make sense on the apex domain */
-  const APEX_ONLY = new Set(['rdap', 'whois', 'hibp', 'xon', 'commoncrawl', 'subdomaincenter', 'rapiddns', 'hudsonrock', 'github', 'otx', 'lookalike', 'chaos', 'fullhunt', 'st-dns', 'st-whois']);
+  const APEX_ONLY = new Set(['rdap', 'hibp', 'subdomaincenter', 'rapiddns', 'github', 'lookalike', 'chaos', 'fullhunt', 'st-dns', 'st-whois']);
   const usable = id => {
     const src = SOURCE_BY_ID[id];
     if (!isRunnableSource(src)) return false;

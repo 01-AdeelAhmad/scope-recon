@@ -261,7 +261,7 @@ function subScore(host){
    (subdomain.center returns hundreds of unverified labels) */
 function enrichRank(n){
   const srcs = Array.isArray(n.sources) ? n.sources : [];
-  const trusted = srcs.some(s => s !== 'subdomaincenter' && s !== 'lookalike' && s !== 'otx');
+  const trusted = srcs.some(s => s !== 'subdomaincenter' && s !== 'lookalike');
   return subScore(n.host) + (trusted ? 40 : -60);
 }
 async function enrichHosts(ctx){
@@ -436,30 +436,6 @@ async function srcRdap(ctx){
   log('hit', 'rdap', `${host} — ${bits.join(', ') || 'registry record found'}`);
 }
 
-/* ── Whois (HackerTarget) ───────────────────────────────────────────────── */
-async function srcWhois(ctx){
-  if (ctx.kind !== 'host' || !ctx.isApex) return;
-  const host = ctx.host;
-  const txt = await htGet('whois', host, ctx.signal);
-  if (/^(no match|not found|no records? found|no data)/i.test(txt.trim()) || /no match for/i.test(txt)){ log('info', 'whois', `${host} — no whois data`); return; }
-  const w = parseWhoisText(txt);
-  const raw = trunc(txt.replace(/\r/g, ''), 1400);
-  ctx.root.data.whois = { registrar: w.registrar, registrant: w.registrant, created: w.created, expires: w.expires, updated: w.updated, nameservers: w.nameservers, statuses: w.statuses, emails: w.emails, raw };
-  if (w.registrar && !ctx.root.data.registrar){ ctx.root.data.registrar = w.registrar; }
-  if (w.created && !ctx.root.data.registered) ctx.root.data.registered = w.created;
-  if (w.expires && !ctx.root.data.expires) ctx.root.data.expires = String(w.expires).slice(0, 24);
-  if (w.registrar) ensureOrg(ctx.root, w.registrar, 'registrar', 'whois');
-  if (w.registrant && w.registrant.toLowerCase() !== w.registrar.toLowerCase()) ensureOrg(ctx.root, w.registrant, 'registrant', 'whois');
-  for (const ns of w.nameservers.slice(0, 8)){ ensureNs(ctx.root, ns, 'whois'); addHostTech(ctx.root, ns, 'whois'); addRecord(host, 'NS', ns, { source: 'whois' }); }
-  for (const em of w.emails.slice(0, 4)) ensureEmail(ctx.root, em, /abuse/i.test(em) ? 'abuse' : 'contact', 'whois');
-  const expDays = daysUntil(w.expires);
-  if (expDays != null && expDays >= 0 && expDays <= 30 && !state.findingKeys.has('expiry|' + host)){
-    addFinding({ severity: 'medium', title: `Domain expires in ${expDays} day${expDays === 1 ? '' : 's'}`, detail: `${host} expires ${w.expires} per whois.`, asset: host, parentNode: ctx.root, source: 'whois', key: 'expiry|' + host });
-  }
-  const bits = [w.registrar && 'registrar ' + w.registrar, w.expires && 'expires ' + trunc(String(w.expires), 24), w.nameservers.length && w.nameservers.length + ' NS'].filter(Boolean);
-  log('hit', 'whois', `${host} — ${bits.join(', ') || 'raw record stored'}`);
-}
-
 /* ── Certificate Transparency ───────────────────────────────────────────── */
 function ctIssuerLabel(issuer, issuerFull){
   let s = String(issuer || issuerFull || '').trim();
@@ -526,52 +502,6 @@ async function srcCt(ctx){
   const r = ingestCtEntries(host, ctx.root, entries, 'ct', ctx.signal);
   log('hit', 'ct', `${host} — ${arr.length} certificate${arr.length === 1 ? '' : 's'}, ${r.newHosts} new hostname${r.newHosts === 1 ? '' : 's'}${r.issuers.length ? ' · ' + r.issuers.slice(0, 3).join(', ') : ''}${res.remaining ? ' · ' + res.remaining + ' CT calls left' : ''}`);
 }
-async function srcCrtSh(ctx){
-  if (ctx.kind !== 'host') return;
-  const host = ctx.host;
-  const url = 'https://crt.sh/?q=' + encodeURIComponent('%.' + host) + '&output=json&exclude=expired';
-  // crt.sh sends no CORS headers and is often overloaded — always go through the local proxy
-  const res = await fetchRaw(url, { useProxy: true, lane: 'proxy', timeout: 40000, signal: ctx.signal });
-  if (res.status === 404){ log('info', 'crtsh', `${host} — no certificates found`); return; }
-  if (!res.ok) throw new Error('crt.sh returned HTTP ' + res.status);
-  let arr; try { arr = JSON.parse(res.text); } catch (e){ throw new Error('crt.sh returned non-JSON (often overloaded — try again later)'); }
-  if (!Array.isArray(arr)) throw new Error('unexpected crt.sh response');
-  if (!arr.length){ log('info', 'crtsh', `${host} — no certificates found`); return; }
-  const entries = arr.slice(0, 500).map(e => ({
-    names: String(e.name_value || '').split(/\n+/),
-    issuer: e.issuer_name || '', issuerFull: e.issuer_name || '',
-    notBefore: e.not_before || '', notAfter: e.not_after || '',
-  }));
-  const r = ingestCtEntries(host, ctx.root, entries, 'crtsh', ctx.signal);
-  log('hit', 'crtsh', `${host} — ${arr.length} certificate row${arr.length === 1 ? '' : 's'}, ${r.newHosts} new hostname${r.newHosts === 1 ? '' : 's'}${r.issuers.length ? ' · ' + r.issuers.slice(0, 3).join(', ') : ''}`);
-}
-
-/* ── HackerTarget host search ───────────────────────────────────────────── */
-async function srcHostsearch(ctx){
-  if (ctx.kind !== 'host') return;
-  const host = ctx.host;
-  const txt = await htGet('hostsearch', host, ctx.signal);
-  if (htNoRecords(txt)){ log('info', 'hostsearch', `${host} — no host records found`); return; }
-  let rows = 0, newHosts = 0, ips = 0;
-  for (const line of txt.split(/\r?\n/)){
-    if (ctx.signal.aborted) return;
-    const parts = line.trim().split(',');
-    if (parts.length < 2) continue;
-    const h = normalizeHost(parts[0]); const ip = parts[1].trim().toLowerCase();
-    if (!h || !isIp(ip)) continue;
-    if (!(h === host || h.endsWith('.' + host))) continue;
-    if (!inScopeHost(h)) continue;
-    const existed = state.nodes.has('host:' + h);
-    const hn = ensureHost(h, { source: 'hostsearch', parent: ctx.root, rel: 'host', scope: true });
-    if (!existed) newHosts++;
-    const ipn = ensureIp(ip, { parent: hn, rel: 'A', source: 'hostsearch', scope: hn.scope });
-    if (ipn){ addUnique(hn.ips, ip); hn.resolved = true; addRecord(h, 'A', ip, { source: 'hostsearch' }); ips++; }
-    rows++;
-    if (rows >= 250) break;
-  }
-  log(rows ? 'hit' : 'info', 'hostsearch', `${host} — ${rows} host/IP pair${rows === 1 ? '' : 's'} (${newHosts} new host${newHosts === 1 ? '' : 's'}${ips ? ', ' + ips + ' address records' : ''})`);
-}
-
 /* ── Mail & service DNS ─────────────────────────────────────────────────── */
 const DKIM_SELECTORS = {
   default: '', google: 'Google Workspace', selector1: 'Microsoft 365', selector2: 'Microsoft 365',
@@ -739,34 +669,6 @@ async function srcBrute(ctx){
   }
   if (ctx.signal.aborted) return;
   log(hits ? 'hit' : 'info', 'brute', `${host} — ${hits} guessed hostname${hits === 1 ? '' : 's'} resolved (${newHosts} new of ${words.length - known} guesses${known ? ', ' + known + ' already known' : ''}${ips ? ', ' + ips + ' address record' + (ips === 1 ? '' : 's') : ''})`);
-}
-
-/* ── Wayback CDX (needs proxy) ──────────────────────────────────────────── */
-async function srcWayback(ctx){
-  if (ctx.kind !== 'host') return;
-  const host = ctx.host;
-  const url = 'https://web.archive.org/cdx/search/cdx?url=' + encodeURIComponent('*.' + host) + '&output=json&collapse=urlkey&fl=original,timestamp,statuscode,mimetype&filter=statuscode:200&limit=80';
-  const res = await fetchRaw(url, { useProxy: true, lane: 'proxy', timeout: 22000, signal: ctx.signal });
-  if (res.status === 429) throw new Error('Wayback rate limit (HTTP 429)');
-  if (!res.ok) throw new Error('Wayback returned HTTP ' + res.status);
-  const text = res.text.trim();
-  if (!text){ log('info', 'wayback', `${host} — no archived URLs returned`); return; }
-  if (text.startsWith('<')) throw new Error('Wayback is temporarily unavailable (returned HTML)');
-  let rows; try { rows = JSON.parse(text); } catch (e){ throw new Error('Wayback returned non-JSON'); }
-  if (!Array.isArray(rows) || rows.length <= 1){ log('info', 'wayback', `${host} — no archived URLs returned`); return; }
-  const seenHosts = new Set(); let urls = 0;
-  for (const row of rows.slice(1)){
-    if (ctx.signal.aborted) return;
-    if (urls >= 50) break;
-    const [original, timestamp, status, mime] = row;
-    let u; try { u = new URL(original); } catch (e){ continue; }
-    const h = normalizeHost(u.hostname); if (!h) continue;
-    if (!(h === host || h.endsWith('.' + host)) || !inScopeHost(h)) continue;
-    const hn = ensureHost(h, { source: 'wayback', parent: ctx.root, rel: 'archive', scope: true });
-    seenHosts.add(h);
-    if (ensureUrl(hn, original, { source: 'wayback', status, timestamp, mime })) urls++;
-  }
-  log(urls ? 'hit' : 'info', 'wayback', `${host} — ${urls} archived URL${urls === 1 ? '' : 's'} across ${seenHosts.size} hostname${seenHosts.size === 1 ? '' : 's'}`);
 }
 
 /* ── urlscan.io search (needs proxy) ────────────────────────────────────── */
@@ -988,7 +890,7 @@ async function srcHeaders(ctx){
   if (errHosts.length) log('warn', 'headers', `no headers from ${errHosts.slice(0, 3).join(', ')}${errHosts.length > 3 ? ' +' + (errHosts.length - 3) + ' more' : ''}`);
 }
 
-/* ── Reverse IP (HackerTarget) ──────────────────────────────────────────── */
+/* ── Reverse IP via RapidDNS same-IP table (needs proxy) ────────────────── */
 async function srcReverseip(ctx){
   const ips = collectTargetIps(ctx, 2, true);
   if (!ips.length) return;
@@ -996,14 +898,18 @@ async function srcReverseip(ctx){
   for (const ip of ips){
     if (ctx.signal.aborted) return;
     try {
-      const txt = await htGet('reverseiplookup', ip, ctx.signal);
-      if (htNoRecords(txt)){ any = true; log('info', 'reverseip', `${ip} — no co-hosted domains found`); continue; }
+      const res = await fetchRaw('https://rapiddns.io/sameip/' + encodeURIComponent(ip) + '?full=1', { useProxy: true, lane: 'proxy', timeout: 30000, signal: ctx.signal });
+      if (res.status === 429) throw new Error('RapidDNS rate limit (HTTP 429)');
+      if (!res.ok) throw new Error('RapidDNS returned HTTP ' + res.status);
+      if (/just a moment|cf-chl|challenge-platform/i.test(res.text.slice(0, 2500)) && !/<td>/i.test(res.text)) throw new Error('RapidDNS returned a bot challenge');
       const ipn = ensureIp(ip, { scope: true }); if (!ipn) continue;
       ipn.data.cohosted = ipn.data.cohosted || [];
       const seen = new Set(); let added = 0;
-      for (const line of txt.split(/\r?\n/)){
+      for (const m of res.text.matchAll(/<td>([^<\s]+)<\/td>/g)){
         if (added >= 40) break;
-        const h = normalizeHost(String(line).trim().split(/\s+/)[0] || '');
+        const raw = String(m[1] || '').replace(/^\*\./, '');
+        if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(raw)) continue;
+        const h = normalizeHost(raw);
         if (!h || seen.has(h) || inScopeHost(h)) continue;
         seen.add(h);
         const existed = state.nodes.has('host:' + h);
@@ -1243,82 +1149,6 @@ async function srcHostProfile(ctx){
   log('hit', 'hostprofile', `profiled ${ips.length} address${ips.length === 1 ? '' : 'es'} (ports, ASN, netblock, geo)`);
 }
 
-/* ── AlienVault OTX passive DNS (direct, proxy fallback) ─────────────────── */
-async function srcOtx(ctx){
-  if (ctx.kind === 'host' && !ctx.isApex) return;
-  const isIpTarget = ctx.kind === 'ip';
-  if (!isIpTarget && ctx.kind !== 'host') return;
-  const kind = isIpTarget ? 'IPv4' : 'domain';
-  const value = isIpTarget ? ctx.target.ip : ctx.apex;
-  const j = await smartJSON(`https://otx.alienvault.com/api/v1/indicators/${kind}/${encodeURIComponent(value)}/passive_dns`, { lane: 'api', timeout: 20000, signal: ctx.signal }, 'OTX');
-  const rows = Array.isArray(j && j.passive_dns) ? j.passive_dns.slice(0, 600) : [];
-  if (!rows.length){ log('info', 'otx', `${value} — no passive DNS rows`); return; }
-  let names = 0, addrs = 0;
-  for (const r of rows){
-    if (ctx.signal.aborted) return;
-    const h = normalizeHost(r.hostname || '');
-    const ip = String(r.address || '').trim();
-    if (isIpTarget){
-      if (!isIp(ip)) continue;
-      const ipn = ensureIp(ip, { scope: true }); if (!ipn) continue;
-      addrs++;
-      if (h) ensureHost(h, { source: 'otx', parent: ipn, rel: 'seen at', scope: inScopeHost(h) });
-      continue;
-    }
-    if (!h || !(h === ctx.apex || h.endsWith('.' + ctx.apex))) continue;
-    if (!inScopeHost(h)) continue;
-    names++;
-    const hn = ensureHost(h, { source: 'otx', parent: ctx.root, rel: 'passive dns', scope: true });
-    if (hn && isIp(ip)){
-      const ipn = ensureIp(ip, { parent: hn, rel: 'seen at', source: 'otx', scope: hn.scope });
-      if (ipn){ addUnique(hn.ips, ip); hn.resolved = true; addRecord(h, 'A', ip, { source: 'otx' }); addrs++; }
-    }
-  }
-  log(names || addrs ? 'hit' : 'info', 'otx', `${value} — ${names} name${names === 1 ? '' : 's'}, ${addrs} address row${addrs === 1 ? '' : 's'} from ${rows.length} passive DNS rows`);
-}
-
-/* ── Common Crawl index ──────────────────────────────────────────────────── */
-let CC_INDEX_CACHE = null;
-async function srcCommonCrawl(ctx){
-  if (ctx.kind !== 'host' || !ctx.isApex) return;
-  const apex = ctx.apex;
-  if (!CC_INDEX_CACHE){
-    const cols = await smartJSON('https://index.commoncrawl.org/collinfo.json', { lane: 'api', timeout: 20000, signal: ctx.signal }, 'Common Crawl index list');
-    const first = Array.isArray(cols) && cols[0] ? cols[0] : null;
-    CC_INDEX_CACHE = (first && (first['cdx-api'] || first.id)) || '';
-    if (!CC_INDEX_CACHE) throw new Error('no Common Crawl index available');
-  }
-  const base = /^https?:\/\//i.test(CC_INDEX_CACHE) ? CC_INDEX_CACHE : ('https://index.commoncrawl.org/' + String(CC_INDEX_CACHE).replace(/^\/+/, ''));
-  const url = base + (base.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent('*.' + apex) + '&output=json&limit=2000';
-  const res = await fetchSmart(url, { lane: 'api', timeout: 30000, signal: ctx.signal });
-  if (res.status === 404){ log('info', 'commoncrawl', `${apex} — nothing in the crawl index`); return; }
-  if (!res.ok) throw new Error('Common Crawl returned HTTP ' + res.status);
-  const text = res.text.trim();
-  if (!text){ log('info', 'commoncrawl', `${apex} — empty crawl index response`); return; }
-  if (text.startsWith('<')) throw new Error('Common Crawl index returned HTML (unavailable right now)');
-  const hostSet = new Set(); const interesting = [];
-  for (const line of text.split('\n')){
-    if (!line.trim()) continue;
-    let row; try { row = JSON.parse(line); } catch (e){ continue; }
-    const u = row && row.url; if (!u) continue;
-    let parsed; try { parsed = new URL(u); } catch (e){ continue; }
-    const h = normalizeHost(parsed.hostname); if (!h) continue;
-    if ((h === apex || h.endsWith('.' + apex)) && inScopeHost(h)){
-      hostSet.add(h);
-      ensureHost(h, { source: 'commoncrawl', parent: ctx.root, rel: 'crawled', scope: true });
-    }
-    if (/\?|\.(?:json|xml|sql|bak|zip|env|log|conf|ya?ml|git|tar|gz|old|txt)(?:$|\?)/i.test(u)) interesting.push(u);
-  }
-  let urls = 0;
-  for (const u of uniq(interesting).slice(0, 40)){
-    let parsed; try { parsed = new URL(u); } catch (e){ continue; }
-    const h = normalizeHost(parsed.hostname); if (!h) continue;
-    const hn = ensureHost(h, { source: 'commoncrawl', parent: ctx.root, rel: 'crawled', scope: inScopeHost(h) });
-    if (hn && ensureUrl(hn, u, { source: 'commoncrawl' })) urls++;
-  }
-  log(hostSet.size || interesting.length ? 'hit' : 'info', 'commoncrawl', `${apex} — ${hostSet.size} hostname${hostSet.size === 1 ? '' : 's'}, ${interesting.length} URL${interesting.length === 1 ? '' : 's'} worth a look`);
-}
-
 /* ── RapidDNS passive DNS table (proxy) ──────────────────────────────────── */
 async function srcRapidDns(ctx){
   if (ctx.kind !== 'host') return;
@@ -1367,74 +1197,6 @@ async function srcSubdomainCenter(ctx){
     ensureHost(h, { source: 'subdomaincenter', parent: ctx.root, rel: 'dataset', scope: true });
   }
   log(added ? 'hit' : 'info', 'subdomaincenter', `${apex} — ${added} new of ${arr.length} hostnames${added >= MAX_ADD ? ' (cap ' + MAX_ADD + ')' : ''}`);
-}
-
-/* ── Hudson Rock stealer-log URLs (proxy) ────────────────────────────────── */
-async function srcHudsonRock(ctx){
-  if (ctx.kind !== 'host' || !ctx.isApex) return;
-  const apex = ctx.apex;
-  const res = await fetchRaw('https://cavalier.hudsonrock.com/api/json/v2/osint-tools/urls-by-domain?domain=' + encodeURIComponent(apex), { useProxy: true, lane: 'proxy', timeout: 30000, signal: ctx.signal });
-  if (!res.ok) throw new Error('Hudson Rock returned HTTP ' + res.status);
-  let j; try { j = JSON.parse(res.text); } catch (e){ throw new Error('Hudson Rock returned non-JSON'); }
-  const data = (j && j.data) || {};
-  const emp = Array.isArray(data.employees_urls) ? data.employees_urls : [];
-  const cli = Array.isArray(data.clients_urls) ? data.clients_urls : [];
-  if (!emp.length && !cli.length){ log('info', 'hudsonrock', `${apex} — nothing in the stealer corpus`); return; }
-  const hostSet = new Set();
-  for (const row of [...emp, ...cli]){
-    try {
-      const h = normalizeHost(new URL(row.url).hostname);
-      if (h && inScopeHost(h)){ hostSet.add(h); ensureHost(h, { source: 'hudsonrock', parent: ctx.root, rel: 'stealer log', scope: true }); }
-    } catch (e){}
-  }
-  let urls = 0;
-  for (const row of emp.slice(0, 25)){
-    let u; try { u = new URL(row.url); } catch (e){ continue; }
-    const h = normalizeHost(u.hostname); if (!h) continue;
-    const hn = ensureHost(h, { source: 'hudsonrock', parent: ctx.root, rel: 'stealer log', scope: inScopeHost(h) });
-    const n = ensureUrl(hn || ctx.root, row.url, { source: 'hudsonrock', title: 'employee login in stealer logs' });
-    if (n){ n.data.occurrence = Number(row.occurrence || 0); n.data.exposure = 'employee credentials in infostealer logs'; if (row.type) n.data.kind = String(row.type); urls++; }
-  }
-  if (emp.length){
-    const machines = emp.reduce((a, r) => a + (Number(r.occurrence) || 1), 0);
-    addFinding({
-      severity: 'high', title: 'Employee logins in infostealer logs',
-      detail: `${emp.length} internal login URL${emp.length > 1 ? 's' : ''} appear in stealer malware logs (${machines} infected machines). Those sessions and passwords are in circulation; treat them as compromised.`,
-      asset: apex, parentNode: ctx.root, source: 'hudsonrock', key: 'hudsonrock-emp|' + apex,
-    });
-  }
-  if (cli.length){
-    addFinding({
-      severity: 'medium', title: 'Customer logins in infostealer logs',
-      detail: `${cli.length} customer-facing login URL${cli.length > 1 ? 's' : ''} appear in stealer logs. Expect credential stuffing.`,
-      asset: apex, parentNode: ctx.root, source: 'hudsonrock', key: 'hudsonrock-cli|' + apex,
-    });
-  }
-  log('hit', 'hudsonrock', `${apex} — ${emp.length} employee and ${cli.length} customer URLs (${urls} saved), ${hostSet.size} hostname${hostSet.size === 1 ? '' : 's'}`);
-}
-
-/* ── XposedOrNot second breach dataset (direct, proxy fallback) ──────────── */
-async function srcXon(ctx){
-  if (ctx.kind !== 'host' || !ctx.isApex) return;
-  const host = ctx.host;
-  const j = await smartJSON('https://api.xposedornot.com/v1/breaches?domain=' + encodeURIComponent(host), { lane: 'api', timeout: 20000, signal: ctx.signal }, 'XposedOrNot');
-  const arr = Array.isArray(j && j.exposedBreaches) ? j.exposedBreaches : [];
-  if (!arr.length){ log('info', 'xon', `${host} — no breaches recorded`); return; }
-  for (const b of arr.slice(0, 30)){
-    const name = String(b.breachID || b.name || 'Breach');
-    const id = 'breach:' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    getOrCreateNode({
-      id, type: 'breach', label: name, scope: ctx.root.scope, parent: ctx.root, rel: 'breach', source: 'xon',
-      data: {
-        name, title: name, domain: b.domain || host, breachDate: String(b.breachedDate || ''), addedDate: '',
-        pwnCount: Number(b.exposedRecords || 0),
-        dataClasses: Array.isArray(b.exposedData) ? b.exposedData : (b.exposedData ? [String(b.exposedData)] : []),
-        description: [b.industry && 'Industry: ' + b.industry, b.passwordRisk && 'Password risk: ' + b.passwordRisk].filter(Boolean).join(' · '),
-        verified: !!b.verified,
-      },
-    });
-  }
-  log('hit', 'xon', `${host} — ${arr.length} breach${arr.length === 1 ? '' : 'es'} (XposedOrNot)`);
 }
 
 /* ── GitHub org, repositories and code mentions (token optional) ─────────── */

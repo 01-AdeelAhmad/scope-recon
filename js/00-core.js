@@ -99,28 +99,20 @@ const isIpNode = n => !!n && (n.type === 'ip' || n.type === 'ip6');
 const SOURCES = [
   { id: 'dns',           name: 'DNS records',           desc: 'A, AAAA, CNAME, MX, NS, TXT, SOA, CAA over DoH', default: true  },
   { id: 'rdap',          name: 'RDAP registry',         desc: 'Registrar, dates, status, nameservers, contacts', default: true  },
-  { id: 'whois',         name: 'Whois',                 desc: 'Raw whois record and contacts (HackerTarget)', default: true, key: 'hackertarget', optionalKey: true },
   { id: 'ct',            name: 'CertSpotter CT',        desc: 'Subdomains and certificate issuers from CT logs', default: true, key: 'certspotter', optionalKey: true },
-  { id: 'crtsh',         name: 'crt.sh CT',             desc: 'Second certificate-log view (often slow; needs proxy)', default: false, proxy: true },
-  { id: 'hostsearch',    name: 'HackerTarget hosts',    desc: 'Host / IP pairs for the domain', default: true, key: 'hackertarget', optionalKey: true },
   { id: 'mail',          name: 'Mail & service DNS',    desc: 'DMARC, DKIM, MTA-STS, BIMI, TLS-RPT, SRV', default: true },
   { id: 'hibp',          name: 'Breach exposure',       desc: 'Known breaches naming the domain (HIBP)', default: true },
   { id: 'brute',         name: 'Name guessing',         desc: 'Common hostnames checked against DoH', default: true },
-  { id: 'wayback',       name: 'Wayback URLs',          desc: 'Archived hostnames and URLs', default: true, proxy: true },
   { id: 'urlscan',       name: 'urlscan.io',            desc: 'Observed hosts, IPs, ASNs, servers and URLs', default: true, proxy: true, key: 'urlscan', optionalKey: true },
   { id: 'virustotal',    name: 'VirusTotal',            desc: 'Subdomains and historical DNS resolutions', default: true, key: 'virustotal', proxy: true },
   { id: 'securitytrails',name: 'SecurityTrails',        desc: 'Subdomain list', default: true, key: 'securitytrails', proxy: true },
   { id: 'headers',       name: 'HTTP headers',          desc: 'Server, framework, CDN and WAF tells (HackerTarget)', default: true, key: 'hackertarget', optionalKey: true },
-  { id: 'reverseip',     name: 'Reverse IP',            desc: 'Other domains sharing each address', default: true, key: 'hackertarget', optionalKey: true },
+  { id: 'reverseip',     name: 'Reverse IP',            desc: 'Other domains sharing each address (RapidDNS)', default: true, proxy: true },
   { id: 'ptr',           name: 'Reverse DNS',           desc: 'PTR names for discovered addresses', default: true },
   { id: 'shodan',        name: 'Shodan',                desc: 'Subdomains, ports, services, org, ASN, CVEs', default: true, key: 'shodan' },
   { id: 'hostprofile',   name: 'Host profile',          desc: 'Ports, services, CVEs, ASN, netblock and geo', default: true },
-  { id: 'otx',           name: 'AlienVault OTX',        desc: 'Passive DNS history', default: true },
-  { id: 'commoncrawl',   name: 'Common Crawl',          desc: 'Hostnames and URLs from the public web crawl', default: true },
   { id: 'subdomaincenter', name: 'subdomain.center',    desc: 'Open subdomain dataset', default: true, proxy: true },
   { id: 'rapiddns',      name: 'RapidDNS',              desc: 'Passive DNS table', default: true, proxy: true },
-  { id: 'hudsonrock',    name: 'Hudson Rock',           desc: 'Logins seen in infostealer malware logs', default: true, proxy: true },
-  { id: 'xon',           name: 'XposedOrNot',           desc: 'Second breach dataset', default: true },
   { id: 'github',        name: 'GitHub',                desc: 'Org, repositories and code mentions', default: true, key: 'github', optionalKey: true },
   { id: 'peeringdb',     name: 'PeeringDB',             desc: 'The company behind each ASN', default: true },
   { id: 'asn-prefixes',  name: 'ASN prefixes',          desc: 'Every netblock the owning ASN announces', default: true },
@@ -163,7 +155,7 @@ const PROVIDERS = [
 const PROVIDER_BY_ID = Object.fromEntries(PROVIDERS.map(p => [p.id, p]));
 
 /* ── option keys we care about for readiness ────────────────────────────── */
-const SETUP_SOURCES = ['rdap', 'whois', 'ct', 'crtsh', 'hostsearch', 'mail', 'hibp', 'brute', 'wayback', 'urlscan', 'virustotal', 'securitytrails', 'headers', 'reverseip', 'ptr', 'shodan'];
+const SETUP_SOURCES = ['rdap', 'ct', 'mail', 'hibp', 'brute', 'urlscan', 'virustotal', 'securitytrails', 'headers', 'reverseip', 'ptr', 'shodan'];
 
 /* ── runtime state ─────────────────────────────────────────────────────── */
 const STORE_KEY = 'scoperecon:v1';
