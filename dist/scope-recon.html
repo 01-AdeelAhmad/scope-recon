@@ -1008,7 +1008,7 @@ const SOURCES = [
   { id: 'rdap',          name: 'RDAP registry',         desc: 'Registrar, dates, status, nameservers, contacts', default: true  },
   { id: 'whois',         name: 'Whois',                 desc: 'Raw whois record and contacts (HackerTarget)', default: true, key: 'hackertarget', optionalKey: true },
   { id: 'ct',            name: 'CertSpotter CT',        desc: 'Subdomains and certificate issuers from CT logs', default: true, key: 'certspotter', optionalKey: true },
-  { id: 'crtsh',         name: 'crt.sh CT',             desc: 'Second certificate-log view (often slow)', default: false },
+  { id: 'crtsh',         name: 'crt.sh CT',             desc: 'Second certificate-log view (often slow; needs proxy)', default: false, proxy: true },
   { id: 'hostsearch',    name: 'HackerTarget hosts',    desc: 'Host / IP pairs for the domain', default: true, key: 'hackertarget', optionalKey: true },
   { id: 'mail',          name: 'Mail & service DNS',    desc: 'DMARC, DKIM, MTA-STS, BIMI, TLS-RPT, SRV', default: true },
   { id: 'hibp',          name: 'Breach exposure',       desc: 'Known breaches naming the domain (HIBP)', default: true },
@@ -2605,7 +2605,8 @@ async function srcCrtSh(ctx){
   if (ctx.kind !== 'host') return;
   const host = ctx.host;
   const url = 'https://crt.sh/?q=' + encodeURIComponent('%.' + host) + '&output=json&exclude=expired';
-  const res = await fetchRaw(url, { lane: 'api', timeout: 40000, signal: ctx.signal });
+  // crt.sh sends no CORS headers and is often overloaded — always go through the local proxy
+  const res = await fetchRaw(url, { useProxy: true, lane: 'proxy', timeout: 40000, signal: ctx.signal });
   if (res.status === 404){ log('info', 'crtsh', `${host} — no certificates found`); return; }
   if (!res.ok) throw new Error('crt.sh returned HTTP ' + res.status);
   let arr; try { arr = JSON.parse(res.text); } catch (e){ throw new Error('crt.sh returned non-JSON (often overloaded — try again later)'); }
@@ -5255,7 +5256,7 @@ function selectNode(id){
    Asset collection, filtering, modal tables, JSON report, AI summary, exports.
    ============================================================================ */
 
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.3.3';
 const ASSET_TABS = [
   { id: 'overview',   label: 'Overview'   },
   { id: 'subdomains', label: 'Subdomains' },

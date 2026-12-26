@@ -530,7 +530,8 @@ async function srcCrtSh(ctx){
   if (ctx.kind !== 'host') return;
   const host = ctx.host;
   const url = 'https://crt.sh/?q=' + encodeURIComponent('%.' + host) + '&output=json&exclude=expired';
-  const res = await fetchRaw(url, { lane: 'api', timeout: 40000, signal: ctx.signal });
+  // crt.sh sends no CORS headers and is often overloaded — always go through the local proxy
+  const res = await fetchRaw(url, { useProxy: true, lane: 'proxy', timeout: 40000, signal: ctx.signal });
   if (res.status === 404){ log('info', 'crtsh', `${host} — no certificates found`); return; }
   if (!res.ok) throw new Error('crt.sh returned HTTP ' + res.status);
   let arr; try { arr = JSON.parse(res.text); } catch (e){ throw new Error('crt.sh returned non-JSON (often overloaded — try again later)'); }

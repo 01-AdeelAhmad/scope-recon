@@ -101,7 +101,7 @@ const SOURCES = [
   { id: 'rdap',          name: 'RDAP registry',         desc: 'Registrar, dates, status, nameservers, contacts', default: true  },
   { id: 'whois',         name: 'Whois',                 desc: 'Raw whois record and contacts (HackerTarget)', default: true, key: 'hackertarget', optionalKey: true },
   { id: 'ct',            name: 'CertSpotter CT',        desc: 'Subdomains and certificate issuers from CT logs', default: true, key: 'certspotter', optionalKey: true },
-  { id: 'crtsh',         name: 'crt.sh CT',             desc: 'Second certificate-log view (often slow)', default: false },
+  { id: 'crtsh',         name: 'crt.sh CT',             desc: 'Second certificate-log view (often slow; needs proxy)', default: false, proxy: true },
   { id: 'hostsearch',    name: 'HackerTarget hosts',    desc: 'Host / IP pairs for the domain', default: true, key: 'hackertarget', optionalKey: true },
   { id: 'mail',          name: 'Mail & service DNS',    desc: 'DMARC, DKIM, MTA-STS, BIMI, TLS-RPT, SRV', default: true },
   { id: 'hibp',          name: 'Breach exposure',       desc: 'Known breaches naming the domain (HIBP)', default: true },
